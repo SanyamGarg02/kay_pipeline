@@ -2,9 +2,8 @@ import csv
 import json
 import re
 
-INPUT_CSV = "glamira/poc_glamira_final1.csv"
-OUTPUT_CSV = "glamira/poc_glamira_normalized1.csv"
-
+INPUT_CSV = "glamira/poc_glamira_final.csv"
+OUTPUT_CSV = "glamira/poc_glamira_normalized.csv"
 
 NORMALIZED_FIELDS = [
     "stone_type",
@@ -18,50 +17,43 @@ NORMALIZED_FIELDS = [
     "ring_size"
 ]
 
+LAB_GROWN_KEYWORDS = [
+    "lab grown", "lab-created", "lab created", "synthetic", "man made", "man-made", "cultured"
+]
+
+
 def parse_metal_info(value):
-    """
-    Parse a string like '18K White Gold' into gold_karat, metal_color, metal_type.
-    """
     gold_karat, metal_color, metal_type = "", "", ""
-    
     if not value:
         return gold_karat, metal_color, metal_type
 
-    # Extract karat (e.g. 18K)
     karat_match = re.search(r"\d{1,2}K", value, re.IGNORECASE)
     if karat_match:
         gold_karat = karat_match.group(0)
 
-    # Known metal types
     metals = ["Gold", "Platinum", "Silver", "Palladium"]
     for m in metals:
         if m.lower() in value.lower():
             metal_type = m
             break
 
-    # Remove karat + metal type, the rest is color
     cleaned = value
     if gold_karat:
         cleaned = cleaned.replace(gold_karat, "")
     if metal_type:
         cleaned = re.sub(metal_type, "", cleaned, flags=re.IGNORECASE)
-    
+
     metal_color = cleaned.strip()
     return gold_karat, metal_color, metal_type
 
 
 def extract_attributes(details_json):
-    """
-    Parse the 'details' JSON and extract normalized attributes.
-    Prioritizes Center Stone values over Accent Stone.
-    """
     attrs = {field: "" for field in NORMALIZED_FIELDS}
     try:
         details = json.loads(details_json) if details_json else {}
     except json.JSONDecodeError:
         return attrs
 
-    # Separate Center Stone vs others
     center_stone = {}
     other_sections = {}
 
@@ -72,7 +64,6 @@ def extract_attributes(details_json):
             else:
                 other_sections.update(items)
 
-    # Mapping from normalized fields to possible keys
     mapping = {
         "stone_type": ["Center Stone", "Stone", "Accent Stone"],
         "stone_shape": ["Shape[?]", "Center Stone Shape", "Stone Shape", "Shape"],
@@ -81,27 +72,23 @@ def extract_attributes(details_json):
         "stone_carat_weight": [
             "Total Stone Carat[?]", "Center Stone Carat", "Stone Carat", "Carat", "Weight", "Total Stone Carat"
         ],
-        "metal_type": ["Metal", "Metal Type"],  # will also be derived
-        "metal_color": ["Metal Color", "Metal Colour"],  # will also be derived
-        "gold_karat": ["Gold Karat", "Gold Karat Value"],  # will also be derived
+        "metal_type": ["Metal", "Metal Type"],
+        "metal_color": ["Metal Color", "Metal Colour"],
+        "gold_karat": ["Gold Karat", "Gold Karat Value"],
         "ring_size": ["Ring Size", "Size"]
     }
 
-    # Fill attributes, prioritizing Center Stone
     for norm_field, possible_keys in mapping.items():
-        # Check Center Stone first
         for key in possible_keys:
             if key in center_stone:
                 attrs[norm_field] = center_stone[key]
                 break
-        # If still empty, check other sections
         if not attrs[norm_field]:
             for key in possible_keys:
                 if key in other_sections:
                     attrs[norm_field] = other_sections[key]
                     break
 
-    # Special handling: "Color / Metal[?]" contains combined info
     if "Color / Metal[?]" in details.get("General", {}):
         gold_karat, metal_color, metal_type = parse_metal_info(details["General"]["Color / Metal[?]"])
         if gold_karat:
@@ -114,22 +101,60 @@ def extract_attributes(details_json):
     return attrs
 
 
+def clean_price(price_str):
+    if not price_str:
+        return ""
+    cleaned = re.sub(r"[^\d.]", "", price_str)
+    try:
+        return float(cleaned)
+    except ValueError:
+        return ""
+
+
+def infer_category(row):
+    name = (row.get("name") or "").lower()
+    url = (row.get("url") or "").lower()
+    text = f"{name} {url}"
+
+    if any(word in text for word in ["earring", "stud", "hoop", "drop"]):
+        return "Earring"
+    elif any(word in text for word in ["bracelet", "bangle", "cuff"]):
+        return "Bracelet"
+    elif any(word in text for word in ["necklace", "pendant", "chain"]):
+        return "Necklace"
+    elif any(word in text for word in ["ring", "engagement", "band"]):
+        return "Ring"
+    else:
+        return "Unknown"
+
+
+def is_lab_grown(stone_type):
+    if not stone_type:
+        return False
+    text = stone_type.lower()
+    return any(keyword in text for keyword in LAB_GROWN_KEYWORDS)
+
+
 if __name__ == "__main__":
     with open(INPUT_CSV, newline="", encoding="utf-8") as infile, \
          open(OUTPUT_CSV, "w", newline="", encoding="utf-8") as outfile:
 
         reader = csv.DictReader(infile)
-        fieldnames = ["name", "price", "url"] + NORMALIZED_FIELDS + ["source"]
+        fieldnames = ["name", "price", "url"] + NORMALIZED_FIELDS + ["category", "source"]
         writer = csv.DictWriter(outfile, fieldnames=fieldnames)
         writer.writeheader()
 
         for row in reader:
             extracted = extract_attributes(row.get("details", ""))
+            if is_lab_grown(extracted.get("stone_type", "")):
+                continue
+
             out_row = {
                 "name": row.get("name", ""),
-                "price": row.get("price", ""),
+                "price": clean_price(row.get("price", "")),
                 "url": row.get("url", ""),
                 **extracted,
+                "category": infer_category(row),
                 "source": "Glamira"
             }
             writer.writerow(out_row)
