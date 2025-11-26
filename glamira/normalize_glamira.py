@@ -2,8 +2,8 @@ import csv
 import json
 import re
 
-INPUT_CSV = "glamira/poc_glamira_final.csv"
-OUTPUT_CSV = "glamira/poc_glamira_normalized.csv"
+INPUT_CSV = "poc_glamira_final.csv"
+OUTPUT_CSV = "poc_glamira_normalized.csv"
 
 NORMALIZED_FIELDS = [
     "stone_type",

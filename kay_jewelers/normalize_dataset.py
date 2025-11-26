@@ -79,8 +79,8 @@ import csv
 import json
 import re
 
-INPUT_CSV = "kay_jewelers/poc_kay_final.csv"
-OUTPUT_CSV = "kay_jewelers/poc_kay_normalized.csv"
+INPUT_CSV = "poc_kay_final.csv"
+OUTPUT_CSV = "poc_kay_normalized.csv"
 
 NORMALIZED_FIELDS = [
     "stone_type",
